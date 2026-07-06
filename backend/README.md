@@ -1,98 +1,161 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Wallet & Payments API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A NestJS + TypeORM + SQLite backend for managing customers, wallets, deposits, and atomic transfers.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
-
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+## Setup
 
 ```bash
-$ npm install
+npm install
+npm run start:dev
 ```
 
-## Compile and run the project
+The app reads these environment variables:
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+PORT=3000
+DATABASE_FILE=wallet.sqlite
+NODE_ENV=development
 ```
 
-## Run tests
+## Scripts
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm run start:dev
+npm run test
+npm run test:e2e
+npm run build
 ```
 
-## Deployment
+## Architecture
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+The codebase is organized by feature, not by generic layers.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+- `src/config/` centralizes runtime and database configuration.
+- `src/common/` holds exceptions, filters, and shared utilities.
+- `src/database/` wires TypeORM.
+- `src/modules/customers/` handles customer creation and customer lookup.
+- `src/modules/wallets/` handles balances and deposits.
+- `src/modules/transfers/` handles atomic money movement and transfer lookup.
+- `src/modules/transactions/` handles paginated wallet transaction history.
+
+Each feature owns its controller, service, DTOs, entities, and module wiring.
+
+## Database Schema
+
+### `customers`
+- `id` UUID primary key
+- `name` required display name
+- `email` optional unique email address
+- timestamps
+
+### `wallets`
+- `id` UUID primary key
+- `customerId` one-to-one foreign key
+- `balanceMinorUnits` integer balance in minor units
+- timestamps
+
+### `transfers`
+- `id` UUID primary key
+- `sourceWalletId` foreign key
+- `destinationWalletId` foreign key
+- `amountMinorUnits` integer
+- `memo` optional note
+- `status` transfer lifecycle state
+- timestamps
+
+### `transactions`
+- `id` UUID primary key
+- `walletId` foreign key
+- `transferId` nullable foreign key
+- `type` deposit, transfer in, or transfer out
+- `amountMinorUnits` integer
+- `balanceAfterMinorUnits` integer snapshot
+- `memo` optional note
+- timestamps
+
+### Why this shape
+- Wallet balances stay on the wallet row for fast reads.
+- Transfers are a dedicated business record, separate from wallet ledger rows.
+- Transactions provide an immutable history per wallet.
+- Minor units avoid floating-point rounding issues.
+
+## Money Handling
+
+Money is stored as integer minor units only.
+
+- `10.50` becomes `1050`
+- No floats or decimals are used for balance math
+- Every transfer and deposit updates balances inside a database transaction
+
+## Error Handling
+
+All errors use the same response shape:
+
+```json
+{
+  "statusCode": 400,
+  "error": "INSUFFICIENT_FUNDS",
+  "message": "Wallet balance is not enough",
+  "timestamp": "2026-07-06T00:00:00.000Z",
+  "path": "/transfers"
+}
+```
+
+Validation failures include field-level details in `details`.
+
+### Error codes
+- `VALIDATION_ERROR`
+- `NOT_FOUND`
+- `INSUFFICIENT_FUNDS`
+- `SELF_TRANSFER_NOT_ALLOWED`
+- `INTERNAL_SERVER_ERROR`
+
+## API Examples
+
+### Create customer
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+curl -X POST http://localhost:3000/customers \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Ada Lovelace","email":"ada@example.com"}'
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Deposit funds
 
-## Resources
+```bash
+curl -X POST http://localhost:3000/wallets/<walletId>/deposits \
+  -H "Content-Type: application/json" \
+  -d '{"amountMinorUnits":1050,"memo":"Top up"}'
+```
 
-Check out a few resources that may come in handy when working with NestJS:
+### Successful transfer
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+```bash
+curl -X POST http://localhost:3000/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"sourceWalletId":"<walletA>","destinationWalletId":"<walletB>","amountMinorUnits":2500,"memo":"Rent split"}'
+```
 
-## Support
+### Failed transfer: insufficient funds
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+```bash
+curl -X POST http://localhost:3000/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"sourceWalletId":"<walletA>","destinationWalletId":"<walletB>","amountMinorUnits":999999}'
+```
 
-## Stay in touch
+## Trade-offs
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+- SQLite keeps the take-home simple and portable, but it is not a production concurrency database.
+- The repository uses TypeORM transactions to protect balance changes and ledger writes.
+- I prioritized clarity and correctness over adding extra abstraction layers.
+- Customer creation and wallet creation are handled together so the API always produces a usable wallet.
 
-## License
+## Future Improvements
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- Add migrations instead of `synchronize: true` outside development.
+- Add a pagination metadata schema that is shared across endpoints.
+- Introduce request IDs and structured logging.
+- Add idempotency keys for deposits and transfers.
+- Split the transaction ledger into a dedicated read model if traffic grows.
+- Add OpenAPI/Swagger docs and more e2e coverage.
