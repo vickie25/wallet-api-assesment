@@ -1,0 +1,261 @@
+{
+  "info": {
+    "name": "Wallet & Payments API",
+    "description": "## Wallet & Payments API\n\nA NestJS + TypeORM + SQLite backend for managing customers, wallets, deposits, and atomic money transfers.\n\n---\n\n## Before You Start\n\n1. Make sure the server is running:\n   ```\n   npm install\n   npm run start:dev\n   ```\n2. The server runs at **http://localhost:3000**\n3. Run requests **in order** — requests 2 and 3 save wallet IDs that are used automatically in all later requests.\n\n---\n\n## How Variables Work\n\nThis collection uses Postman variables. When you run requests 2 and 3 (Create Customer A and B), the response is parsed and the following are saved automatically:\n- `walletAId` — Alice's wallet ID\n- `walletBId` — Bob's wallet ID\n- `customerAId` — Alice's customer ID\n- `customerBId` — Bob's customer ID\n- `transferId` — saved after request 6 (successful transfer)\n\nYou can see current variable values by clicking the collection name → Variables tab.\n\n---\n\n## Money Format\n\nAll amounts use **minor units** (like cents). Examples:\n- $1.00 = `100`\n- $10.50 = `1050`\n- $100.00 = `10000`\n\nNever use decimals. Always multiply by 100.\n\n---\n\n## Recommended Run Order\n\n```\n1.  Health Check                  → confirm server is up\n2.  Create Customer A             → saves walletAId\n3.  Create Customer B             → saves walletBId\n4.  Deposit $100 to Wallet A      → balance: 10000\n5.  Deposit $50 to Wallet B       → balance: 5000\n6.  Transfer $25 (Success)        → A→B, saves transferId\n7.  Transfer - Insufficient Funds → expected 400 error\n8.  Transfer - Self Transfer      → expected 400 error\n9.  Get Transfer by ID            → view transfer record\n10. Get Customer A                → view customer + balance\n11. Get Wallet A Balance          → view wallet balance\n12. List Wallet A Transactions    → paginated history\n```",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000", "type": "string" },
+    { "key": "customerAId", "value": "", "type": "string" },
+    { "key": "customerBId", "value": "", "type": "string" },
+    { "key": "walletAId", "value": "", "type": "string" },
+    { "key": "walletBId", "value": "", "type": "string" },
+    { "key": "transferId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["health"]
+        },
+        "description": "**Purpose:** Confirms the API is running.\n\n**What happens:**\n- Server returns `{ \"status\": \"ok\" }` if everything is healthy.\n\n**When to use:**\n- Before running the full collection\n- After starting the server\n- To verify deployment\n\n**Expected result:**\n- 200 OK\n- Response: `{ \"status\": \"ok\" }`"
+      },
+      "response": []
+    },
+    {
+      "name": "2. Create Customer A (Alice)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var json = pm.response.json();",
+              "pm.collectionVariables.set('customerAId', json.id);",
+              "pm.collectionVariables.set('walletAId', json.wallet.id);",
+              "console.log('✓ Customer A ID:', json.id);",
+              "console.log('✓ Wallet A ID:', json.wallet.id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Alice Smith\",\n  \"email\": \"alice@example.com\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/customers",
+          "host": ["{{baseUrl}}"],
+          "path": ["customers"]
+        },
+        "description": "**Purpose:** Create a customer named Alice with an email address.\n\n**What happens:**\n- Backend creates a `customers` row\n- Backend creates a linked `wallets` row with balance 0\n- Both are returned in the response\n- Postman saves `customerAId` and `walletAId` automatically\n\n**Request body fields:**\n- `name` (required) — 2–120 characters\n- `email` (optional) — valid email format, max 200 chars, must be unique\n\n**Expected result:**\n- 201 Created\n- Response includes both customer and wallet with `balanceMinorUnits: 0`\n\n**Next step:**\n- Run request 3 to create Customer B"
+      },
+      "response": []
+    },
+    {
+      "name": "3. Create Customer B (Bob)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var json = pm.response.json();",
+              "pm.collectionVariables.set('customerBId', json.id);",
+              "pm.collectionVariables.set('walletBId', json.wallet.id);",
+              "console.log('✓ Customer B ID:', json.id);",
+              "console.log('✓ Wallet B ID:', json.wallet.id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Bob Johnson\",\n  \"email\": \"bob@example.com\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/customers",
+          "host": ["{{baseUrl}}"],
+          "path": ["customers"]
+        },
+        "description": "**Purpose:** Create a second customer named Bob.\n\n**What happens:**\n- Same as request 2 — creates customer + wallet pair\n- Postman saves `customerBId` and `walletBId` automatically\n\n**Expected result:**\n- 201 Created\n- Response includes both customer and wallet with `balanceMinorUnits: 0`\n\n**Next step:**\n- Run request 4 to add money to Alice's wallet"
+      },
+      "response": []
+    },
+    {
+      "name": "4. Deposit $100 to Wallet A",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amountMinorUnits\": 10000,\n  \"memo\": \"Initial deposit - $100.00\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/wallets/{{walletAId}}/deposits",
+          "host": ["{{baseUrl}}"],
+          "path": ["wallets", "{{walletAId}}", "deposits"]
+        },
+        "description": "**Purpose:** Add $100.00 to Alice's wallet.\n\n**Amount format:** `10000` = $100.00 (minor units — multiply dollars × 100)\n\n**What happens (atomic):**\n- Wallet balance increases by `amountMinorUnits`\n- A `DEPOSIT` transaction record is created with a balance snapshot\n- Both happen together or neither happens (database transaction)\n\n**Request body fields:**\n- `amountMinorUnits` (required) — integer, minimum 1\n- `memo` (optional) — note for this deposit, max 250 chars\n\n**Expected result:**\n- 201 Created\n- `wallet.balanceMinorUnits` = 10000\n- `transaction.type` = `DEPOSIT`\n- `transaction.balanceAfterMinorUnits` = 10000\n\n**Next step:**\n- Run request 5 to deposit to Bob's wallet"
+      },
+      "response": []
+    },
+    {
+      "name": "5. Deposit $50 to Wallet B",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amountMinorUnits\": 5000,\n  \"memo\": \"Initial deposit - $50.00\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/wallets/{{walletBId}}/deposits",
+          "host": ["{{baseUrl}}"],
+          "path": ["wallets", "{{walletBId}}", "deposits"]
+        },
+        "description": "**Purpose:** Add $50.00 to Bob's wallet.\n\n**Amount format:** `5000` = $50.00\n\n**Expected result:**\n- 201 Created\n- `wallet.balanceMinorUnits` = 5000\n- `transaction.type` = `DEPOSIT`\n\n**Next step:**\n- Run request 6 to transfer money from Alice to Bob"
+      },
+      "response": []
+    },
+    {
+      "name": "6. Transfer $25 from A to B (Success)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "var json = pm.response.json();",
+              "pm.collectionVariables.set('transferId', json.id);",
+              "console.log('✓ Transfer ID:', json.id);",
+              "console.log('✓ Status:', json.status);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceWalletId\": \"{{walletAId}}\",\n  \"destinationWalletId\": \"{{walletBId}}\",\n  \"amountMinorUnits\": 2500,\n  \"memo\": \"Payment for services - $25.00\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/transfers",
+          "host": ["{{baseUrl}}"],
+          "path": ["transfers"]
+        },
+        "description": "**Purpose:** Transfer $25.00 from Alice's wallet to Bob's wallet.\n\n**Amount format:** `2500` = $25.00\n\n**What happens (fully atomic — all succeed or all fail):**\n1. Alice's balance decreases: 10000 → 7500\n2. Bob's balance increases: 5000 → 7500\n3. A `transfers` record is created with status `COMPLETED`\n4. A `TRANSFER_OUT` transaction is written to Alice's ledger\n5. A `TRANSFER_IN` transaction is written to Bob's ledger\n\nIf any step fails, ALL changes are rolled back — no money is lost or duplicated.\n\n**Request body fields:**\n- `sourceWalletId` (required) — UUID, must have enough balance\n- `destinationWalletId` (required) — UUID, must differ from source\n- `amountMinorUnits` (required) — integer >= 1, must not exceed source balance\n- `memo` (optional) — max 250 chars\n\n**Expected result:**\n- 201 Created\n- `status`: `COMPLETED`\n- `amountMinorUnits`: 2500\n- `transferId` is saved automatically for request 9\n\n**Next step:**\n- Run request 7 to test what happens when balance is too low"
+      },
+      "response": []
+    },
+    {
+      "name": "7. Transfer - Insufficient Funds (Error)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceWalletId\": \"{{walletBId}}\",\n  \"destinationWalletId\": \"{{walletAId}}\",\n  \"amountMinorUnits\": 999999,\n  \"memo\": \"This will fail - amount exceeds balance\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/transfers",
+          "host": ["{{baseUrl}}"],
+          "path": ["transfers"]
+        },
+        "description": "**Purpose:** Demonstrate what happens when you try to transfer more than the wallet balance.\n\n**This request is EXPECTED to fail with a 400 error.**\n\n**What happens:**\n- Bob's balance is $75.00 (7500 minor units) after request 6\n- We are trying to transfer $9999.99 (999999 minor units)\n- The server checks the balance, finds it insufficient, and rejects the request\n- No balances are changed, no records are created\n- The entire transaction is never started\n\n**Expected result:**\n- 400 Bad Request\n- `error`: `INSUFFICIENT_FUNDS`\n- `message`: `Wallet balance is not enough`\n\n**Why this is important:**\n- Financial systems must never allow a wallet to go negative\n- The check happens inside the database transaction, so partial execution is impossible"
+      },
+      "response": []
+    },
+    {
+      "name": "8. Transfer - Self Transfer (Error)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"sourceWalletId\": \"{{walletAId}}\",\n  \"destinationWalletId\": \"{{walletAId}}\",\n  \"amountMinorUnits\": 1000,\n  \"memo\": \"This will fail - same wallet\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/transfers",
+          "host": ["{{baseUrl}}"],
+          "path": ["transfers"]
+        },
+        "description": "**Purpose:** Demonstrate what happens when source and destination wallets are the same.\n\n**This request is EXPECTED to fail with a 400 error.**\n\n**What happens:**\n- Both `sourceWalletId` and `destinationWalletId` are Alice's wallet\n- The server detects this and rejects the request immediately\n- No database changes are made\n\n**Expected result:**\n- 400 Bad Request\n- `error`: `SELF_TRANSFER_NOT_ALLOWED`\n- `message`: `Source and destination wallets must be different`"
+      },
+      "response": []
+    },
+    {
+      "name": "9. Get Transfer by ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/transfers/{{transferId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["transfers", "{{transferId}}"]
+        },
+        "description": "**Purpose:** Fetch the details of the transfer created in request 6.\n\n**What happens:**\n- Looks up the transfer by UUID\n- Returns the transfer record with source and destination wallet IDs\n\n**Note:** `transferId` was saved automatically when request 6 ran.\n\n**Expected result:**\n- 200 OK\n- `id` matches the transfer from request 6\n- `status`: `COMPLETED`\n- `amountMinorUnits`: 2500\n\n**What 404 looks like:**\nIf you pass a non-existent ID:\n```json\n{\n  \"statusCode\": 404,\n  \"error\": \"NOT_FOUND\",\n  \"message\": \"Transfer <id> was not found\"\n}\n```"
+      },
+      "response": []
+    },
+    {
+      "name": "10. Get Customer A",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/customers/{{customerAId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["customers", "{{customerAId}}"]
+        },
+        "description": "**Purpose:** Fetch Alice's customer profile including her current wallet balance.\n\n**What happens:**\n- Looks up customer by UUID\n- Returns customer info + linked wallet\n\n**Expected result:**\n- 200 OK\n- `name`: `Alice Smith`\n- `wallet.balanceMinorUnits`: 7500 (started at 10000, sent 2500 in request 6)"
+      },
+      "response": []
+    },
+    {
+      "name": "11. Get Wallet A Balance",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/wallets/{{walletAId}}/balance",
+          "host": ["{{baseUrl}}"],
+          "path": ["wallets", "{{walletAId}}", "balance"]
+        },
+        "description": "**Purpose:** Fetch only the wallet balance for Alice's wallet.\n\n**Use this when:**\n- You have the wallet ID and just need the balance\n- Lighter than fetching the full customer object\n\n**Expected result:**\n- 200 OK\n- `balanceMinorUnits`: 7500 ($75.00)"
+      },
+      "response": []
+    },
+    {
+      "name": "12. List Wallet A Transactions",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/wallets/{{walletAId}}/transactions?page=1&limit=10",
+          "host": ["{{baseUrl}}"],
+          "path": ["wallets", "{{walletAId}}", "transactions"],
+          "query": [
+            { "key": "page", "value": "1", "description": "Page number (default: 1)" },
+            { "key": "limit", "value": "10", "description": "Items per page (default: 20, max: 100)" }
+          ]
+        },
+        "description": "**Purpose:** Get Alice's full transaction history, newest first.\n\n**Query parameters:**\n- `page` — which page to fetch (default: 1)\n- `limit` — how many items per page (default: 20, max: 100)\n\n**What you will see:**\nAfter running requests 1–6, Alice's history should contain:\n1. `TRANSFER_OUT` — $25.00 sent to Bob (linked to a `transferId`)\n2. `DEPOSIT` — $100.00 received (no `transferId`)\n\n**Transaction types:**\n- `DEPOSIT` — money added via the deposit endpoint\n- `TRANSFER_OUT` — money sent to another wallet\n- `TRANSFER_IN` — money received from another wallet\n\n**Pagination fields in response:**\n- `items` — the transactions on this page\n- `total` — total number of transactions\n- `page` — current page\n- `limit` — page size\n- `hasNextPage` — whether there is a next page\n- `hasPreviousPage` — whether there is a previous page\n\n**To get page 2:**\nChange `?page=1` to `?page=2` in the URL."
+      },
+      "response": []
+    }
+  ]
+}
